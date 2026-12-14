@@ -156,104 +156,179 @@ fetch() { # fetch <repo-relative-path> <dest>
   fi
 }
 
-# ---------- toolbar layout ----------
-# The style puts the tab strip right after the address bar, so toolbar
-# buttons that sit after the address bar must move to the end of the tab
-# strip (into the right corner). Firefox keeps the layout in prefs.js
-# (browser.uiCustomization.state), which can only be edited while Firefox
-# is closed. "unified-extensions-button" cannot leave the nav bar; the style
-# positions it itself.
+# ---------- Firefox settings in prefs.js ----------
+# Two settings live in prefs.js, which can only be edited while Firefox is
+# closed:
+# 1. Toolbar layout (browser.uiCustomization.state). The style puts the tab
+#    strip right after the address bar, so buttons that sit after the
+#    address bar move to the end of the tab strip (into the right corner).
+#    "unified-extensions-button" cannot leave the nav bar; the style
+#    positions it itself.
+# 2. Sidebar (sidebar.backupState): open the Tree Style Tab panel, if that
+#    extension is installed, so the auto-hiding sidebar shows the tab tree.
+#    Firefox uses this when it starts without restoring a previous session.
+TST_ID="treestyletab@piro.sakura.ne.jp"
+TST_PANEL="treestyletab_piro_sakura_ne_jp-sidebar-action"
 
 # JavaScript used on macOS through JXA (osascript), which every Mac has.
-LAYOUT_JS='
+# Prints "<buttons moved> <sidebar changed 0/1>".
+PREFS_JS='
 ObjC.import("Foundation");
-function transform(text) {
-  var re = /^user_pref\("browser\.uiCustomization\.state", "((?:[^"\\]|\\.)*)"\);$/m;
-  var m = text.match(re);
+function prefRe(name) {
+  return new RegExp("^user_pref\\(\"" + name.replace(/\./g, "\\.") + "\", \"((?:[^\"\\\\]|\\\\.)*)\"\\);$", "m");
+}
+function readPref(text, name) {
+  var m = text.match(prefRe(name));
   if (!m) return null;
-  var state = JSON.parse(JSON.parse("\"" + m[1] + "\""));
-  var p = state.placements || {};
-  var nav = p["nav-bar"] || [], tabs = p["TabsToolbar"] || [];
+  try { return JSON.parse(JSON.parse("\"" + m[1] + "\"")); } catch (e) { return null; }
+}
+function writePref(text, name, obj) {
+  var line = "user_pref(\"" + name + "\", " + JSON.stringify(JSON.stringify(obj)) + ");";
+  var re = prefRe(name);
+  if (re.test(text)) return text.replace(re, function () { return line; });
+  return text.replace(/\n*$/, "\n") + line + "\n";
+}
+function moveButtons(text) {
+  var state = readPref(text, "browser.uiCustomization.state");
+  if (!state || !state.placements) return [text, 0];
+  var p = state.placements, nav = p["nav-bar"] || [], tabs = p["TabsToolbar"] || [];
   var i = nav.indexOf("urlbar-container");
-  if (i < 0) return null;
+  if (i < 0) return [text, 0];
   var move = nav.slice(i + 1).filter(function (id) {
     return id !== "unified-extensions-button" && id.indexOf("customizableui-special-") !== 0;
   });
-  if (!move.length) return null;
+  if (!move.length) return [text, 0];
   p["nav-bar"] = nav.filter(function (id) { return move.indexOf(id) < 0; });
   p["TabsToolbar"] = tabs.concat(move.filter(function (id) { return tabs.indexOf(id) < 0; }));
-  var line = "user_pref(\"browser.uiCustomization.state\", " + JSON.stringify(JSON.stringify(state)) + ");";
-  return { text: text.replace(re, function () { return line; }), count: move.length };
+  return [writePref(text, "browser.uiCustomization.state", state), move.length];
+}
+function openSidebar(text, panel) {
+  var st = readPref(text, "sidebar.backupState") || {};
+  if (st.command === panel && st.panelOpen === true) return [text, 0];
+  st.command = panel;
+  st.panelOpen = true;
+  return [writePref(text, "sidebar.backupState", st), 1];
 }
 function run(argv) {
-  var path = argv[0];
+  var path = argv[0], panel = argv[1] || "";
   var text = $.NSString.stringWithContentsOfFileEncodingError(path, $.NSUTF8StringEncoding, null).js;
-  var r = transform(text);
-  if (!r) return "0";
-  $(r.text).writeToFileAtomicallyEncodingError(path, true, $.NSUTF8StringEncoding, null);
-  return String(r.count);
+  var a = moveButtons(text), b = panel ? openSidebar(a[0], panel) : [a[0], 0];
+  if (a[1] || b[1]) $(b[0]).writeToFileAtomicallyEncodingError(path, true, $.NSUTF8StringEncoding, null);
+  return a[1] + " " + b[1];
 }'
 
 # The same in Python, used on Linux.
-LAYOUT_PY='
+PREFS_PY='
 import json, re, sys
-path = sys.argv[1]
+path, panel = sys.argv[1], (sys.argv[2] if len(sys.argv) > 2 else "")
 text = open(path, encoding="utf-8").read()
-rx = re.compile(r"^user_pref\(\"browser\.uiCustomization\.state\", \"((?:[^\"\\]|\\.)*)\"\);$", re.M)
-m = rx.search(text)
-if not m:
-    print(0); sys.exit()
-state = json.loads(json.loads("\"" + m.group(1) + "\""))
-p = state.setdefault("placements", {})
-nav, tabs = p.get("nav-bar", []), p.get("TabsToolbar", [])
-if "urlbar-container" not in nav:
-    print(0); sys.exit()
-i = nav.index("urlbar-container")
-move = [x for x in nav[i + 1:] if x != "unified-extensions-button" and not x.startswith("customizableui-special-")]
-if not move:
-    print(0); sys.exit()
-p["nav-bar"] = [x for x in nav if x not in move]
-p["TabsToolbar"] = tabs + [x for x in move if x not in tabs]
-value = json.dumps(json.dumps(state, separators=(",", ":"), ensure_ascii=False), ensure_ascii=False)
-line = "user_pref(\"browser.uiCustomization.state\", " + value + ");"
-text = text[:m.start()] + line + text[m.end():]
-open(path, "w", encoding="utf-8").write(text)
-print(len(move))'
 
-arrange_buttons() {
-  local prefs="$PROFILE/prefs.js" moved ans i
-  if [ ! -f "$prefs" ] || ! grep -q '"browser.uiCustomization.state"' "$prefs"; then
-    say "Toolbar layout: Firefox has not saved one yet - run this again after using Firefox a bit."
+def pref_re(name):
+    return re.compile(r"^user_pref\(\"" + re.escape(name) + r"\", \"((?:[^\"\\]|\\.)*)\"\);$", re.M)
+
+def read_pref(text, name):
+    m = pref_re(name).search(text)
+    if not m:
+        return None
+    try:
+        return json.loads(json.loads("\"" + m.group(1) + "\""))
+    except ValueError:
+        return None
+
+def write_pref(text, name, obj):
+    value = json.dumps(json.dumps(obj, separators=(",", ":"), ensure_ascii=False), ensure_ascii=False)
+    line = "user_pref(\"" + name + "\", " + value + ");"
+    m = pref_re(name).search(text)
+    if m:
+        return text[:m.start()] + line + text[m.end():]
+    return text.rstrip("\n") + "\n" + line + "\n"
+
+moved = 0
+state = read_pref(text, "browser.uiCustomization.state")
+if state and "placements" in state:
+    p = state["placements"]
+    nav, tabs = p.get("nav-bar", []), p.get("TabsToolbar", [])
+    if "urlbar-container" in nav:
+        i = nav.index("urlbar-container")
+        move = [x for x in nav[i + 1:] if x != "unified-extensions-button" and not x.startswith("customizableui-special-")]
+        if move:
+            p["nav-bar"] = [x for x in nav if x not in move]
+            p["TabsToolbar"] = tabs + [x for x in move if x not in tabs]
+            text = write_pref(text, "browser.uiCustomization.state", state)
+            moved = len(move)
+
+sidebar = 0
+if panel:
+    st = read_pref(text, "sidebar.backupState")
+    st = st if isinstance(st, dict) else {}
+    if not (st.get("command") == panel and st.get("panelOpen") is True):
+        st["command"], st["panelOpen"] = panel, True
+        text = write_pref(text, "sidebar.backupState", st)
+        sidebar = 1
+
+if moved or sidebar:
+    open(path, "w", encoding="utf-8").write(text)
+print(moved, sidebar)'
+
+tst_installed() {
+  [ -f "$PROFILE/extensions.json" ] && grep -q "\"id\":\"$TST_ID\"" "$PROFILE/extensions.json"
+}
+
+update_prefs() {
+  local prefs="$PROFILE/prefs.js" result ans i panel="" moved sidebar
+  if [ ! -f "$prefs" ]; then
+    say "Firefox settings: no prefs.js yet - run this again after using Firefox a bit."
     return 0
   fi
+  if tst_installed; then panel="$TST_PANEL"; fi
   if firefox_running; then
     if [ -t 1 ] && (exec < /dev/tty) 2>/dev/null; then
-      warn "To move toolbar buttons to the right corner, Firefox must be closed."
+      warn "To arrange toolbar buttons and open the tab sidebar, Firefox must be closed."
       printf '    Quit Firefox completely, then press Enter (or type s and Enter to skip): '
       read -r ans < /dev/tty || ans="s"
-      [ "$ans" = "s" ] && { say "Toolbar layout: skipped."; return 0; }
+      [ "$ans" = "s" ] && { say "Firefox settings: skipped."; return 0; }
       for i in $(seq 1 20); do firefox_running || break; sleep 1; done
     fi
     if firefox_running; then
-      warn "Toolbar layout: skipped because Firefox is running. Close it and run this again to move the buttons."
+      warn "Firefox settings: skipped because Firefox is running. Close it and run this again."
       return 0
     fi
   fi
   cp "$prefs" "$prefs.bak-firefox-style"
   if [ "$(uname -s)" = "Darwin" ]; then
-    printf '%s\n' "$LAYOUT_JS" > "$TMP/layout.js"
-    moved="$(osascript -l JavaScript "$TMP/layout.js" "$prefs" 2>/dev/null || echo err)"
+    printf '%s\n' "$PREFS_JS" > "$TMP/prefs-update.js"
+    result="$(osascript -l JavaScript "$TMP/prefs-update.js" "$prefs" "$panel" 2>/dev/null || echo err)"
   elif command -v python3 >/dev/null 2>&1; then
-    moved="$(python3 -c "$LAYOUT_PY" "$prefs" 2>/dev/null || echo err)"
+    result="$(python3 -c "$PREFS_PY" "$prefs" "$panel" 2>/dev/null || echo err)"
   else
-    warn "Toolbar layout: skipped (needs python3)."
+    warn "Firefox settings: skipped (needs python3)."
     return 0
   fi
-  case "$moved" in
-    err|"") cp "$prefs.bak-firefox-style" "$prefs"; warn "Toolbar layout: could not update it; left unchanged." ;;
-    0) say "Toolbar layout: already fine." ;;
-    *) say "Toolbar layout: moved $moved button(s) to the right corner (backup: prefs.js.bak-firefox-style)." ;;
+  case "$result" in
+    [0-9]*" "[01]) ;;
+    *) cp "$prefs.bak-firefox-style" "$prefs"
+       warn "Firefox settings: could not update prefs.js; left unchanged."
+       return 0 ;;
   esac
+  moved="${result%% *}"; sidebar="${result##* }"
+  if [ "$moved" -gt 0 ]; then
+    say "Toolbar layout: moved $moved button(s) to the right corner."
+  else
+    say "Toolbar layout: already fine."
+  fi
+  if [ -z "$panel" ]; then
+    say "Tab sidebar: Tree Style Tab is not installed, skipped."
+  elif [ "$sidebar" = "1" ]; then
+    say "Tab sidebar: Tree Style Tab will open in the sidebar."
+    if grep -q '^user_pref("browser.startup.page", 3);' "$prefs"; then
+      warn "Firefox restores your previous session, which keeps the sidebar as it was."
+      warn "If it does not appear, open it once: View > Sidebar > Tree Style Tab."
+    fi
+  else
+    say "Tab sidebar: already set."
+  fi
+  [ "$moved" -gt 0 ] || [ "$sidebar" = "1" ] && say "Previous prefs.js saved as prefs.js.bak-firefox-style."
+  return 0
 }
 
 strip_block() { # remove our marked block from user.js
@@ -319,7 +394,7 @@ else
   } >> "$USERJS"
   say "Updated user.js"
 
-  arrange_buttons
+  update_prefs
 fi
 
 if firefox_running; then

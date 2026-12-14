@@ -124,64 +124,117 @@
         }
     }
 
-    # ---------- toolbar layout ----------
-    # The style puts the tab strip right after the address bar, so toolbar
-    # buttons that sit after the address bar must move to the end of the tab
-    # strip (into the right corner). Firefox keeps the layout in prefs.js
-    # (browser.uiCustomization.state), which can only be edited while Firefox
-    # is closed. 'unified-extensions-button' cannot leave the nav bar; the
-    # style positions it itself.
+    # ---------- Firefox settings in prefs.js ----------
+    # Two settings live in prefs.js, which can only be edited while Firefox
+    # is closed:
+    # 1. Toolbar layout (browser.uiCustomization.state). The style puts the
+    #    tab strip right after the address bar, so buttons that sit after the
+    #    address bar move to the end of the tab strip (into the right corner).
+    #    'unified-extensions-button' cannot leave the nav bar; the style
+    #    positions it itself.
+    # 2. Sidebar (sidebar.backupState): open the Tree Style Tab panel, if that
+    #    extension is installed, so the auto-hiding sidebar shows the tab
+    #    tree. Firefox uses this when it starts without restoring a session.
+    $TstId = 'treestyletab@piro.sakura.ne.jp'
+    $TstPanel = 'treestyletab_piro_sakura_ne_jp-sidebar-action'
+
     function Test-FirefoxRunning {
         if ($env:FFSTYLE_ASSUME_CLOSED -eq '1') { return $false }  # used by tests
         [bool](Get-Process firefox -ErrorAction SilentlyContinue)
     }
 
-    function Move-ToolbarButtons($profileDir) {
+    function Get-PrefRegex($name) {
+        '(?m)^user_pref\("' + [regex]::Escape($name) + '", "((?:[^"\\]|\\.)*)"\);(\r?)$'
+    }
+
+    function Read-JsonPref($text, $name) {
+        $m = [regex]::Match($text, (Get-PrefRegex $name))
+        if (-not $m.Success) { return $null }
+        try { ConvertFrom-Json (ConvertFrom-Json ('"' + $m.Groups[1].Value + '"')) } catch { $null }
+    }
+
+    function Write-JsonPref($text, $name, $obj) {
+        $json = $obj | ConvertTo-Json -Compress -Depth 20
+        $line = 'user_pref("' + $name + '", ' + ($json | ConvertTo-Json -Compress) + ');'
+        $m = [regex]::Match($text, (Get-PrefRegex $name))
+        if ($m.Success) {
+            return $text.Substring(0, $m.Index) + $line + $m.Groups[2].Value + $text.Substring($m.Index + $m.Length)
+        }
+        $text.TrimEnd("`r", "`n") + "`n" + $line + "`n"
+    }
+
+    function Update-FirefoxPrefs($profileDir) {
         $prefs = Join-Path $profileDir 'prefs.js'
-        $rx = '(?m)^user_pref\("browser\.uiCustomization\.state", "((?:[^"\\]|\\.)*)"\);\r?$'
-        $text = if (Test-Path $prefs) { [IO.File]::ReadAllText($prefs) } else { '' }
-        $m = [regex]::Match($text, $rx)
-        if (-not $m.Success) {
-            Say 'Toolbar layout: Firefox has not saved one yet - run this again after using Firefox a bit.'
+        if (-not (Test-Path $prefs)) {
+            Say 'Firefox settings: no prefs.js yet - run this again after using Firefox a bit.'
             return
         }
+        $extJson = Join-Path $profileDir 'extensions.json'
+        $panel = $null
+        if ((Test-Path $extJson) -and ([IO.File]::ReadAllText($extJson).Contains('"id":"' + $TstId + '"'))) { $panel = $TstPanel }
+
         if (Test-FirefoxRunning) {
-            Warn 'To move toolbar buttons to the right corner, Firefox must be closed.'
+            Warn 'To arrange toolbar buttons and open the tab sidebar, Firefox must be closed.'
             $ans = Read-Host '    Close Firefox completely, then press Enter (or type s and Enter to skip)'
-            if ($ans -eq 's') { Say 'Toolbar layout: skipped.'; return }
+            if ($ans -eq 's') { Say 'Firefox settings: skipped.'; return }
             for ($i = 0; $i -lt 20 -and (Test-FirefoxRunning); $i++) { Start-Sleep -Seconds 1 }
             if (Test-FirefoxRunning) {
-                Warn 'Toolbar layout: skipped because Firefox is running. Close it and run this again to move the buttons.'
+                Warn 'Firefox settings: skipped because Firefox is running. Close it and run this again.'
                 return
             }
-            # Firefox rewrote prefs.js on exit: read it again.
-            $text = [IO.File]::ReadAllText($prefs)
-            $m = [regex]::Match($text, $rx)
-            if (-not $m.Success) { return }
         }
+
         try {
-            $stateJson = ConvertFrom-Json ('"' + $m.Groups[1].Value + '"')
-            $state = ConvertFrom-Json $stateJson
-            $nav = @($state.placements.'nav-bar')
-            $tabs = @($state.placements.TabsToolbar)
-            $i = [array]::IndexOf($nav, 'urlbar-container')
-            if ($i -lt 0) { Say 'Toolbar layout: already fine.'; return }
-            $move = @($nav | Select-Object -Skip ($i + 1) | Where-Object {
-                $_ -ne 'unified-extensions-button' -and -not $_.StartsWith('customizableui-special-')
-            })
-            if ($move.Count -eq 0) { Say 'Toolbar layout: already fine.'; return }
-            $state.placements.'nav-bar' = @($nav | Where-Object { $move -notcontains $_ })
-            $state.placements.TabsToolbar = @($tabs + @($move | Where-Object { $tabs -notcontains $_ }))
-            $newJson = $state | ConvertTo-Json -Compress -Depth 20
-            $value = $newJson | ConvertTo-Json -Compress
-            $line = 'user_pref("browser.uiCustomization.state", ' + $value + ');'
-            Copy-Item $prefs "$prefs.bak-firefox-style" -Force
-            $eol = if ($m.Value.EndsWith("`r")) { "`r" } else { '' }
-            $newText = $text.Substring(0, $m.Index) + $line + $eol + $text.Substring($m.Index + $m.Length)
-            [IO.File]::WriteAllText($prefs, $newText, $Utf8NoBom)
-            Say "Toolbar layout: moved $($move.Count) button(s) to the right corner (backup: prefs.js.bak-firefox-style)."
+            $text = [IO.File]::ReadAllText($prefs)
+            $moved = 0
+            $state = Read-JsonPref $text 'browser.uiCustomization.state'
+            if ($state -and $state.placements) {
+                $nav = @($state.placements.'nav-bar')
+                $tabs = @($state.placements.TabsToolbar)
+                $i = [array]::IndexOf($nav, 'urlbar-container')
+                if ($i -ge 0) {
+                    $move = @($nav | Select-Object -Skip ($i + 1) | Where-Object {
+                        $_ -ne 'unified-extensions-button' -and -not $_.StartsWith('customizableui-special-')
+                    })
+                    if ($move.Count -gt 0) {
+                        $state.placements.'nav-bar' = @($nav | Where-Object { $move -notcontains $_ })
+                        $state.placements.TabsToolbar = @($tabs + @($move | Where-Object { $tabs -notcontains $_ }))
+                        $text = Write-JsonPref $text 'browser.uiCustomization.state' $state
+                        $moved = $move.Count
+                    }
+                }
+            }
+
+            $sidebar = $false
+            if ($panel) {
+                $st = Read-JsonPref $text 'sidebar.backupState'
+                if (-not ($st -is [pscustomobject])) { $st = [pscustomobject]@{} }
+                if (-not ($st.command -eq $panel -and $st.panelOpen -eq $true)) {
+                    $st | Add-Member -NotePropertyName command -NotePropertyValue $panel -Force
+                    $st | Add-Member -NotePropertyName panelOpen -NotePropertyValue $true -Force
+                    $text = Write-JsonPref $text 'sidebar.backupState' $st
+                    $sidebar = $true
+                }
+            }
+
+            if ($moved -gt 0 -or $sidebar) {
+                Copy-Item $prefs "$prefs.bak-firefox-style" -Force
+                [IO.File]::WriteAllText($prefs, $text, $Utf8NoBom)
+            }
+            if ($moved -gt 0) { Say "Toolbar layout: moved $moved button(s) to the right corner." }
+            else { Say 'Toolbar layout: already fine.' }
+            if (-not $panel) { Say 'Tab sidebar: Tree Style Tab is not installed, skipped.' }
+            elseif ($sidebar) {
+                Say 'Tab sidebar: Tree Style Tab will open in the sidebar.'
+                if ($text -match '(?m)^user_pref\("browser\.startup\.page", 3\);') {
+                    Warn 'Firefox restores your previous session, which keeps the sidebar as it was.'
+                    Warn 'If it does not appear, open it once: View > Sidebar > Tree Style Tab.'
+                }
+            }
+            else { Say 'Tab sidebar: already set.' }
+            if ($moved -gt 0 -or $sidebar) { Say 'Previous prefs.js saved as prefs.js.bak-firefox-style.' }
         } catch {
-            Warn "Toolbar layout: could not update it; left unchanged. ($($_.Exception.Message))"
+            Warn "Firefox settings: could not update prefs.js; left unchanged. ($($_.Exception.Message))"
         }
     }
 
@@ -255,7 +308,7 @@
             [IO.File]::WriteAllText($userJs, $text, $Utf8NoBom)
             Say 'Updated user.js'
 
-            Move-ToolbarButtons $profileDir
+            Update-FirefoxPrefs $profileDir
         } finally {
             Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
         }

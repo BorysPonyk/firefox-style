@@ -67,6 +67,18 @@ curl -fsSL https://raw.githubusercontent.com/BorysPonyk/firefox-style/main/insta
    brand-new profile Firefox has not saved a layout yet; run the installer
    again after using Firefox for a while. Uninstalling does not move the
    buttons back.
+5. If the [Tree Style Tab](https://addons.mozilla.org/firefox/addon/tree-style-tab/)
+   extension is installed, sets the sidebar to open its tab tree, so the
+   auto-hiding sidebar shows your tabs. This is saved in the same
+   `prefs.js`. Firefox applies it when it starts without restoring the
+   previous session; if you have "Open previous windows and tabs" turned
+   on and the sidebar does not appear, open it once via
+   View → Sidebar → Tree Style Tab.
+
+To switch the sidebar between panels: `Ctrl+B` / `Cmd+B` for bookmarks,
+`Ctrl+H` / `Cmd+Shift+H` for history, View → Sidebar → Tree Style Tab for
+tabs. Do not turn on Firefox's own vertical tabs: the style expects tabs
+at the top.
 
 Bookmarks and extensions are best moved with Firefox Sync (a Mozilla
 account). Sync does not carry the style itself, which is what this
