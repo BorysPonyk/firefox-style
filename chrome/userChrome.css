@@ -110,13 +110,20 @@
 }
 
 /* macOS: the window controls ("traffic lights") are on the left.
-   No room is needed for them on the right; leave space on the left. */
+   macOS draws them where the button box element is, so the box must stay
+   visible: it is moved from the middle of the row (start of the tab strip)
+   to the left edge of the window, and the nav bar leaves room for it. */
 @media (-moz-platform: macos) {
   :root {
     --ob-winctl-width: 4px;
   }
   :root:not([customizing]) #TabsToolbar > .titlebar-buttonbox-container {
-    display: none !important;
+    position: absolute !important;
+    top: 0 !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    margin: 0 !important;
+    z-index: 3 !important;
   }
   :root[customtitlebar]:not([customizing], [inFullscreen]) #nav-bar {
     padding-inline-start: 72px !important;
