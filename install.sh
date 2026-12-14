@@ -274,6 +274,55 @@ tst_installed() {
   [ -f "$PROFILE/extensions.json" ] && grep -q "\"id\":\"$TST_ID\"" "$PROFILE/extensions.json"
 }
 
+has_tty() {
+  [ -t 1 ] && (exec < /dev/tty) 2>/dev/null
+}
+
+open_in_firefox() { # open a URL in Firefox (starts it if needed)
+  if [ "$(uname -s)" = "Darwin" ]; then
+    open -a Firefox "$1"
+  elif command -v firefox >/dev/null 2>&1; then
+    (firefox "$1" >/dev/null 2>&1 &)
+  elif command -v flatpak >/dev/null 2>&1 && flatpak info org.mozilla.firefox >/dev/null 2>&1; then
+    (flatpak run org.mozilla.firefox "$1" >/dev/null 2>&1 &)
+  else
+    return 1
+  fi
+}
+
+# Install Tree Style Tab from addons.mozilla.org. Firefox only installs
+# extensions after the user confirms, so open the add-on's download link:
+# Firefox shows its "Add Tree Style Tab?" prompt, and we wait for the
+# extension to appear in the profile. Set FFSTYLE_NO_TST=1 to skip.
+TST_XPI_URL="https://addons.mozilla.org/firefox/downloads/latest/tree-style-tab/latest.xpi"
+ensure_tst() {
+  local ans i
+  tst_installed && return 0
+  [ "${FFSTYLE_NO_TST:-}" = "1" ] && return 0
+  if ! has_tty; then
+    say "Tree Style Tab: not installed; run the installer in a terminal to add it."
+    return 0
+  fi
+  printf '    Install the Tree Style Tab extension for the tab sidebar? [Y/n] '
+  read -r ans < /dev/tty || ans="n"
+  case "$ans" in
+    [nN]*) say "Tree Style Tab: skipped."; return 0 ;;
+  esac
+  if ! open_in_firefox "$TST_XPI_URL"; then
+    warn "Tree Style Tab: could not start Firefox; install it from addons.mozilla.org."
+    return 0
+  fi
+  say "Firefox asks to add Tree Style Tab: click Add there. Waiting (up to 3 minutes)..."
+  for i in $(seq 1 180); do
+    if tst_installed; then
+      say "Tree Style Tab: installed."
+      return 0
+    fi
+    sleep 1
+  done
+  warn "Tree Style Tab: not installed (timed out). Run this again to retry."
+}
+
 update_prefs() {
   local prefs="$PROFILE/prefs.js" result ans i panel="" moved sidebar
   if [ ! -f "$prefs" ]; then
@@ -282,7 +331,7 @@ update_prefs() {
   fi
   if tst_installed; then panel="$TST_PANEL"; fi
   if firefox_running; then
-    if [ -t 1 ] && (exec < /dev/tty) 2>/dev/null; then
+    if has_tty; then
       warn "To arrange toolbar buttons and open the tab sidebar, Firefox must be closed."
       printf '    Quit Firefox completely, then press Enter (or type s and Enter to skip): '
       read -r ans < /dev/tty || ans="s"
@@ -394,6 +443,7 @@ else
   } >> "$USERJS"
   say "Updated user.js"
 
+  ensure_tst
   update_prefs
 fi
 

@@ -163,15 +163,47 @@
         $text.TrimEnd("`r", "`n") + "`n" + $line + "`n"
     }
 
+    function Test-TstInstalled($profileDir) {
+        $extJson = Join-Path $profileDir 'extensions.json'
+        (Test-Path $extJson) -and ([IO.File]::ReadAllText($extJson).Contains('"id":"' + $TstId + '"'))
+    }
+
+    # Install Tree Style Tab from addons.mozilla.org. Firefox only installs
+    # extensions after the user confirms, so open the add-on's download link:
+    # Firefox shows its "Add Tree Style Tab?" prompt, and we wait for the
+    # extension to appear in the profile. Set FFSTYLE_NO_TST=1 to skip.
+    $TstXpiUrl = 'https://addons.mozilla.org/firefox/downloads/latest/tree-style-tab/latest.xpi'
+    function Install-Tst($profileDir) {
+        if (Test-TstInstalled $profileDir) { return }
+        if ($env:FFSTYLE_NO_TST -eq '1') { return }
+        if ([Console]::IsInputRedirected) {
+            Say 'Tree Style Tab: not installed; run the installer in a terminal to add it.'
+            return
+        }
+        $ans = Read-Host '    Install the Tree Style Tab extension for the tab sidebar? [Y/n]'
+        if ($ans -match '^[nN]') { Say 'Tree Style Tab: skipped.'; return }
+        $exe = Find-FirefoxExe
+        if (-not $exe) {
+            Warn 'Tree Style Tab: could not find firefox.exe; install it from addons.mozilla.org.'
+            return
+        }
+        Start-Process -FilePath $exe -ArgumentList $TstXpiUrl
+        Say 'Firefox asks to add Tree Style Tab: click Add there. Waiting (up to 3 minutes)...'
+        for ($i = 0; $i -lt 180; $i++) {
+            if (Test-TstInstalled $profileDir) { Say 'Tree Style Tab: installed.'; return }
+            Start-Sleep -Seconds 1
+        }
+        Warn 'Tree Style Tab: not installed (timed out). Run this again to retry.'
+    }
+
     function Update-FirefoxPrefs($profileDir) {
         $prefs = Join-Path $profileDir 'prefs.js'
         if (-not (Test-Path $prefs)) {
             Say 'Firefox settings: no prefs.js yet - run this again after using Firefox a bit.'
             return
         }
-        $extJson = Join-Path $profileDir 'extensions.json'
         $panel = $null
-        if ((Test-Path $extJson) -and ([IO.File]::ReadAllText($extJson).Contains('"id":"' + $TstId + '"'))) { $panel = $TstPanel }
+        if (Test-TstInstalled $profileDir) { $panel = $TstPanel }
 
         if (Test-FirefoxRunning) {
             Warn 'To arrange toolbar buttons and open the tab sidebar, Firefox must be closed.'
@@ -308,6 +340,7 @@
             [IO.File]::WriteAllText($userJs, $text, $Utf8NoBom)
             Say 'Updated user.js'
 
+            Install-Tst $profileDir
             Update-FirefoxPrefs $profileDir
         } finally {
             Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue

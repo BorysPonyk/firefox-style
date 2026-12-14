@@ -67,8 +67,13 @@ curl -fsSL https://raw.githubusercontent.com/BorysPonyk/firefox-style/main/insta
    brand-new profile Firefox has not saved a layout yet; run the installer
    again after using Firefox for a while. Uninstalling does not move the
    buttons back.
-5. If the [Tree Style Tab](https://addons.mozilla.org/firefox/addon/tree-style-tab/)
-   extension is installed, sets the sidebar to open its tab tree, so the
+5. Offers to install the
+   [Tree Style Tab](https://addons.mozilla.org/firefox/addon/tree-style-tab/)
+   extension if it is missing. Firefox never installs an extension
+   silently, so the installer opens the add-on in Firefox and waits up to
+   3 minutes for you to click **Add**. Set `FFSTYLE_NO_TST=1` to skip
+   this question.
+6. If Tree Style Tab is installed, sets the sidebar to open its tab tree, so the
    auto-hiding sidebar shows your tabs. This is saved in the same
    `prefs.js`. Firefox applies it when it starts without restoring the
    previous session; if you have "Open previous windows and tabs" turned
