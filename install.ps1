@@ -124,6 +124,67 @@
         }
     }
 
+    # ---------- toolbar layout ----------
+    # The style puts the tab strip right after the address bar, so toolbar
+    # buttons that sit after the address bar must move to the end of the tab
+    # strip (into the right corner). Firefox keeps the layout in prefs.js
+    # (browser.uiCustomization.state), which can only be edited while Firefox
+    # is closed. 'unified-extensions-button' cannot leave the nav bar; the
+    # style positions it itself.
+    function Test-FirefoxRunning {
+        if ($env:FFSTYLE_ASSUME_CLOSED -eq '1') { return $false }  # used by tests
+        [bool](Get-Process firefox -ErrorAction SilentlyContinue)
+    }
+
+    function Move-ToolbarButtons($profileDir) {
+        $prefs = Join-Path $profileDir 'prefs.js'
+        $rx = '(?m)^user_pref\("browser\.uiCustomization\.state", "((?:[^"\\]|\\.)*)"\);\r?$'
+        $text = if (Test-Path $prefs) { [IO.File]::ReadAllText($prefs) } else { '' }
+        $m = [regex]::Match($text, $rx)
+        if (-not $m.Success) {
+            Say 'Toolbar layout: Firefox has not saved one yet - run this again after using Firefox a bit.'
+            return
+        }
+        if (Test-FirefoxRunning) {
+            Warn 'To move toolbar buttons to the right corner, Firefox must be closed.'
+            $ans = Read-Host '    Close Firefox completely, then press Enter (or type s and Enter to skip)'
+            if ($ans -eq 's') { Say 'Toolbar layout: skipped.'; return }
+            for ($i = 0; $i -lt 20 -and (Test-FirefoxRunning); $i++) { Start-Sleep -Seconds 1 }
+            if (Test-FirefoxRunning) {
+                Warn 'Toolbar layout: skipped because Firefox is running. Close it and run this again to move the buttons.'
+                return
+            }
+            # Firefox rewrote prefs.js on exit: read it again.
+            $text = [IO.File]::ReadAllText($prefs)
+            $m = [regex]::Match($text, $rx)
+            if (-not $m.Success) { return }
+        }
+        try {
+            $stateJson = ConvertFrom-Json ('"' + $m.Groups[1].Value + '"')
+            $state = ConvertFrom-Json $stateJson
+            $nav = @($state.placements.'nav-bar')
+            $tabs = @($state.placements.TabsToolbar)
+            $i = [array]::IndexOf($nav, 'urlbar-container')
+            if ($i -lt 0) { Say 'Toolbar layout: already fine.'; return }
+            $move = @($nav | Select-Object -Skip ($i + 1) | Where-Object {
+                $_ -ne 'unified-extensions-button' -and -not $_.StartsWith('customizableui-special-')
+            })
+            if ($move.Count -eq 0) { Say 'Toolbar layout: already fine.'; return }
+            $state.placements.'nav-bar' = @($nav | Where-Object { $move -notcontains $_ })
+            $state.placements.TabsToolbar = @($tabs + @($move | Where-Object { $tabs -notcontains $_ }))
+            $newJson = $state | ConvertTo-Json -Compress -Depth 20
+            $value = $newJson | ConvertTo-Json -Compress
+            $line = 'user_pref("browser.uiCustomization.state", ' + $value + ');'
+            Copy-Item $prefs "$prefs.bak-firefox-style" -Force
+            $eol = if ($m.Value.EndsWith("`r")) { "`r" } else { '' }
+            $newText = $text.Substring(0, $m.Index) + $line + $eol + $text.Substring($m.Index + $m.Length)
+            [IO.File]::WriteAllText($prefs, $newText, $Utf8NoBom)
+            Say "Toolbar layout: moved $($move.Count) button(s) to the right corner (backup: prefs.js.bak-firefox-style)."
+        } catch {
+            Warn "Toolbar layout: could not update it; left unchanged. ($($_.Exception.Message))"
+        }
+    }
+
     function Remove-Block($file) {
         if (-not (Test-Path $file)) { return }
         $out = New-Object System.Collections.Generic.List[string]
@@ -193,6 +254,8 @@
             if (-not $existing.Trim()) { $text = "$MarkBegin`n$prefs`n$MarkEnd`n" }
             [IO.File]::WriteAllText($userJs, $text, $Utf8NoBom)
             Say 'Updated user.js'
+
+            Move-ToolbarButtons $profileDir
         } finally {
             Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
         }

@@ -125,6 +125,11 @@
     margin: 0 !important;
     z-index: 3 !important;
   }
+  /* The button box no longer reserves room on the right, so the tab strip
+     leaves room for the Extensions and Menu buttons itself. */
+  :root:not([customizing]) #TabsToolbar {
+    padding-inline-end: calc(2 * var(--ob-btn) + var(--ob-winctl-width)) !important;
+  }
   :root[customtitlebar]:not([customizing], [inFullscreen]) #nav-bar {
     padding-inline-start: 72px !important;
   }

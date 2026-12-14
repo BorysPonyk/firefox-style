@@ -58,10 +58,19 @@ curl -fsSL https://raw.githubusercontent.com/BorysPonyk/firefox-style/main/insta
 3. Adds a block of settings to the profile's `user.js` between the markers
    `// >>> firefox-style >>>` and `// <<< firefox-style <<<`. The rest of
    `user.js` is left untouched.
+4. Moves the toolbar buttons that sit after the address bar (downloads,
+   account, extension buttons and so on) to the end of the tab strip, so
+   they end up in the right corner. Firefox stores this layout in
+   `prefs.js`, which can only be changed while Firefox is closed: if it is
+   running, the installer asks you to quit it first (or skip this step).
+   The previous `prefs.js` is saved as `prefs.js.bak-firefox-style`. On a
+   brand-new profile Firefox has not saved a layout yet; run the installer
+   again after using Firefox for a while. Uninstalling does not move the
+   buttons back.
 
-Bookmarks, extensions and the toolbar layout are best moved with Firefox
-Sync (a Mozilla account). Sync does not carry the style itself, which is
-what this repository is for.
+Bookmarks and extensions are best moved with Firefox Sync (a Mozilla
+account). Sync does not carry the style itself, which is what this
+repository is for.
 
 ## Customization
 

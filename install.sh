@@ -156,6 +156,106 @@ fetch() { # fetch <repo-relative-path> <dest>
   fi
 }
 
+# ---------- toolbar layout ----------
+# The style puts the tab strip right after the address bar, so toolbar
+# buttons that sit after the address bar must move to the end of the tab
+# strip (into the right corner). Firefox keeps the layout in prefs.js
+# (browser.uiCustomization.state), which can only be edited while Firefox
+# is closed. "unified-extensions-button" cannot leave the nav bar; the style
+# positions it itself.
+
+# JavaScript used on macOS through JXA (osascript), which every Mac has.
+LAYOUT_JS='
+ObjC.import("Foundation");
+function transform(text) {
+  var re = /^user_pref\("browser\.uiCustomization\.state", "((?:[^"\\]|\\.)*)"\);$/m;
+  var m = text.match(re);
+  if (!m) return null;
+  var state = JSON.parse(JSON.parse("\"" + m[1] + "\""));
+  var p = state.placements || {};
+  var nav = p["nav-bar"] || [], tabs = p["TabsToolbar"] || [];
+  var i = nav.indexOf("urlbar-container");
+  if (i < 0) return null;
+  var move = nav.slice(i + 1).filter(function (id) {
+    return id !== "unified-extensions-button" && id.indexOf("customizableui-special-") !== 0;
+  });
+  if (!move.length) return null;
+  p["nav-bar"] = nav.filter(function (id) { return move.indexOf(id) < 0; });
+  p["TabsToolbar"] = tabs.concat(move.filter(function (id) { return tabs.indexOf(id) < 0; }));
+  var line = "user_pref(\"browser.uiCustomization.state\", " + JSON.stringify(JSON.stringify(state)) + ");";
+  return { text: text.replace(re, function () { return line; }), count: move.length };
+}
+function run(argv) {
+  var path = argv[0];
+  var text = $.NSString.stringWithContentsOfFileEncodingError(path, $.NSUTF8StringEncoding, null).js;
+  var r = transform(text);
+  if (!r) return "0";
+  $(r.text).writeToFileAtomicallyEncodingError(path, true, $.NSUTF8StringEncoding, null);
+  return String(r.count);
+}'
+
+# The same in Python, used on Linux.
+LAYOUT_PY='
+import json, re, sys
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+rx = re.compile(r"^user_pref\(\"browser\.uiCustomization\.state\", \"((?:[^\"\\]|\\.)*)\"\);$", re.M)
+m = rx.search(text)
+if not m:
+    print(0); sys.exit()
+state = json.loads(json.loads("\"" + m.group(1) + "\""))
+p = state.setdefault("placements", {})
+nav, tabs = p.get("nav-bar", []), p.get("TabsToolbar", [])
+if "urlbar-container" not in nav:
+    print(0); sys.exit()
+i = nav.index("urlbar-container")
+move = [x for x in nav[i + 1:] if x != "unified-extensions-button" and not x.startswith("customizableui-special-")]
+if not move:
+    print(0); sys.exit()
+p["nav-bar"] = [x for x in nav if x not in move]
+p["TabsToolbar"] = tabs + [x for x in move if x not in tabs]
+value = json.dumps(json.dumps(state, separators=(",", ":"), ensure_ascii=False), ensure_ascii=False)
+line = "user_pref(\"browser.uiCustomization.state\", " + value + ");"
+text = text[:m.start()] + line + text[m.end():]
+open(path, "w", encoding="utf-8").write(text)
+print(len(move))'
+
+arrange_buttons() {
+  local prefs="$PROFILE/prefs.js" moved ans i
+  if [ ! -f "$prefs" ] || ! grep -q '"browser.uiCustomization.state"' "$prefs"; then
+    say "Toolbar layout: Firefox has not saved one yet - run this again after using Firefox a bit."
+    return 0
+  fi
+  if firefox_running; then
+    if [ -t 1 ] && (exec < /dev/tty) 2>/dev/null; then
+      warn "To move toolbar buttons to the right corner, Firefox must be closed."
+      printf '    Quit Firefox completely, then press Enter (or type s and Enter to skip): '
+      read -r ans < /dev/tty || ans="s"
+      [ "$ans" = "s" ] && { say "Toolbar layout: skipped."; return 0; }
+      for i in $(seq 1 20); do firefox_running || break; sleep 1; done
+    fi
+    if firefox_running; then
+      warn "Toolbar layout: skipped because Firefox is running. Close it and run this again to move the buttons."
+      return 0
+    fi
+  fi
+  cp "$prefs" "$prefs.bak-firefox-style"
+  if [ "$(uname -s)" = "Darwin" ]; then
+    printf '%s\n' "$LAYOUT_JS" > "$TMP/layout.js"
+    moved="$(osascript -l JavaScript "$TMP/layout.js" "$prefs" 2>/dev/null || echo err)"
+  elif command -v python3 >/dev/null 2>&1; then
+    moved="$(python3 -c "$LAYOUT_PY" "$prefs" 2>/dev/null || echo err)"
+  else
+    warn "Toolbar layout: skipped (needs python3)."
+    return 0
+  fi
+  case "$moved" in
+    err|"") cp "$prefs.bak-firefox-style" "$prefs"; warn "Toolbar layout: could not update it; left unchanged." ;;
+    0) say "Toolbar layout: already fine." ;;
+    *) say "Toolbar layout: moved $moved button(s) to the right corner (backup: prefs.js.bak-firefox-style)." ;;
+  esac
+}
+
 strip_block() { # remove our marked block from user.js
   local f="$1"
   [ -f "$f" ] || return 0
@@ -218,6 +318,8 @@ else
     echo "$MARK_END"
   } >> "$USERJS"
   say "Updated user.js"
+
+  arrange_buttons
 fi
 
 if firefox_running; then
