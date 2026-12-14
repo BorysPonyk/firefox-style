@@ -1,0 +1,86 @@
+# Firefox Style
+
+A compact Firefox interface:
+
+- **a single top row**: navigation, a fixed-width address bar, tabs, and
+  the extensions, menu and window buttons on the right;
+- **an auto-hiding sidebar** on the left: it hides as a thin strip at the
+  window edge and slides out over the page on hover (bookmark tree —
+  `Ctrl+B` / `Cmd+B`);
+- compact UI density.
+
+Tested on Firefox 161 (Windows). Includes separate rules for macOS
+(window controls on the left).
+
+## One-command install
+
+Firefox must be installed. If it has never been started, the installer
+creates a profile first.
+
+**macOS / Linux** (Terminal):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/BorysPonyk/firefox-style/main/install.sh | bash
+```
+
+**Windows** (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/BorysPonyk/firefox-style/main/install.ps1 | iex
+```
+
+After installing, quit Firefox completely and start it again (on a Mac,
+`Cmd+Q`).
+
+Running the same command again updates the style to the latest version.
+
+## Uninstall
+
+**macOS / Linux:**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/BorysPonyk/firefox-style/main/install.sh | bash -s -- --uninstall
+```
+
+**Windows:**
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/BorysPonyk/firefox-style/main/install.ps1))) -Uninstall
+```
+
+## What the installer does
+
+1. Finds the profile Firefox uses by default (`profiles.ini`). On Linux it
+   also looks in Snap, Flatpak and `~/.config/mozilla/firefox`.
+2. Copies `chrome/userChrome.css` into the profile. If the profile already
+   had a different `userChrome.css`, it is saved as
+   `userChrome.css.bak-<date>` and restored on uninstall.
+3. Adds a block of settings to the profile's `user.js` between the markers
+   `// >>> firefox-style >>>` and `// <<< firefox-style <<<`. The rest of
+   `user.js` is left untouched.
+
+Bookmarks, extensions and the toolbar layout are best moved with Firefox
+Sync (a Mozilla account). Sync does not carry the style itself, which is
+what this repository is for.
+
+## Customization
+
+Sizes are set by variables at the top of
+[`chrome/userChrome.css`](chrome/userChrome.css):
+
+| Variable | What it changes |
+|---|---|
+| `--ob-nav-width` | address bar width |
+| `--ob-sb-width` | width of the expanded sidebar |
+| `--ob-sb-trigger` | width of the hover strip at the window edge |
+| `--ob-sb-open-delay` / `--ob-sb-close-delay` | sidebar open and close delays |
+| `--ob-winctl-width` | width of the window controls (if Menu and Extensions are misaligned) |
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `chrome/userChrome.css` | the style itself |
+| `user.js` | enables `userChrome.css` support and compact mode |
+| `install.sh` | installer for macOS and Linux |
+| `install.ps1` | installer for Windows |

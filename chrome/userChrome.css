@@ -1,0 +1,249 @@
+/* firefox-style */
+/* =====================================================================
+   Firefox 161: compact top bar + auto-hiding sidebar (Arc-like)
+   Top:   [<- R | address bar] [tabs ............] [ext menu] [- [] x]
+   Left:  the sidebar (bookmark tree, Ctrl+B) hides as a thin strip at
+          the window edge and slides out over the page on hover.
+   To disable: rename this file and restart Firefox.
+   ===================================================================== */
+
+:root {
+  /* Top bar */
+  --ob-nav-width: clamp(360px, 30vw, 600px);  /* address bar width */
+
+  /* Sidebar */
+  --ob-sb-width: 300px;        /* width when expanded */
+  --ob-sb-trigger: 6px;        /* width of the hover strip at the left edge */
+  --ob-sb-open-delay: 120ms;   /* open delay (ignores accidental hovers) */
+  --ob-sb-close-delay: 350ms;  /* close delay */
+}
+
+/* ============================== TOP BAR =============================== */
+
+:root:not([customizing]) #navigator-toolbox {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: wrap !important;
+  align-items: stretch !important;
+}
+
+/* Menu bar (Alt) takes its own row at the top */
+:root:not([customizing]) #toolbar-menubar {
+  order: 0;
+  flex: 1 1 100% !important;
+}
+
+/* Navigation buttons + address bar */
+:root:not([customizing]) #nav-bar {
+  order: 1;
+  flex: 0 0 auto !important;
+  min-width: 0 !important;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding-block: 0 !important;
+}
+:root:not([customizing]) #nav-bar toolbarspring {
+  display: none !important;
+}
+/* Fixed-width address bar: does not change with the tab or focus */
+:root:not([customizing]) #urlbar-container {
+  flex: 0 0 var(--ob-nav-width) !important;
+  width: var(--ob-nav-width) !important;
+  min-width: var(--ob-nav-width) !important;
+  max-width: var(--ob-nav-width) !important;
+  margin-inline: 2px !important;
+}
+#forward-button[disabled] {
+  display: none !important;
+}
+:root:not([customizing]) #nav-bar .toolbarbutton-1 {
+  padding-inline: 1px !important;
+}
+
+/* Tabs take all the remaining space */
+:root:not([customizing]) #TabsToolbar {
+  order: 2;
+  flex: 1 1 0 !important;
+  min-width: 160px !important;
+}
+:root:not([customizing]) #TabsToolbar > .titlebar-spacer[type="pre-tabs"] {
+  display: none !important;
+}
+
+/* Firefox does not allow moving the Extensions and Menu buttons out of
+   the nav bar, so they are positioned visually in the right corner,
+   before the window controls.
+   --ob-winctl-width = width of the minimize/maximize/close buttons. */
+:root {
+  --ob-btn: 32px;
+  --ob-winctl-width: 138px;
+}
+:root:not([customizing]) #navigator-toolbox {
+  position: relative !important;
+}
+:root:not([customizing]) #nav-bar {
+  position: static !important;
+}
+:root:not([customizing]) :is(#unified-extensions-button, #PanelUI-button) {
+  position: absolute !important;
+  bottom: 0 !important;
+  height: var(--tabstrip-min-height, 36px) !important;
+  width: var(--ob-btn) !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  z-index: 2 !important;
+}
+:root:not([customizing]) #PanelUI-button {
+  right: var(--ob-winctl-width) !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+}
+:root:not([customizing]) #unified-extensions-button {
+  right: calc(var(--ob-winctl-width) + var(--ob-btn)) !important;
+}
+/* Reserve room for them before the window controls */
+:root:not([customizing]) #TabsToolbar > .titlebar-buttonbox-container {
+  margin-inline-start: calc(2 * var(--ob-btn)) !important;
+}
+
+/* macOS: the window controls ("traffic lights") are on the left.
+   No room is needed for them on the right; leave space on the left. */
+@media (-moz-platform: macos) {
+  :root {
+    --ob-winctl-width: 4px;
+  }
+  :root:not([customizing]) #TabsToolbar > .titlebar-buttonbox-container {
+    display: none !important;
+  }
+  :root[customtitlebar]:not([customizing], [inFullscreen]) #nav-bar {
+    padding-inline-start: 72px !important;
+  }
+}
+
+/* The bookmarks toolbar is not needed: bookmarks live in the sidebar */
+:root:not([customizing]) #PersonalToolbar {
+  display: none !important;
+}
+
+:root[uidensity="compact"] {
+  --tab-min-height: 28px !important;
+}
+
+/* ========================= AUTO-HIDING SIDEBAR ========================= */
+
+/* Hide the narrow launcher with tool icons and the resize splitters:
+   the sidebar is opened with shortcuts (Ctrl+B bookmarks, Ctrl+H history) */
+#sidebar-container,
+#sidebar-launcher-splitter,
+#sidebar-splitter {
+  display: none !important;
+}
+
+/* Collapsed state: a thin invisible strip at the left edge; the page
+   underneath keeps the full window width */
+#sidebar-box:not([hidden]) {
+  position: relative !important;
+  z-index: 10 !important;
+  display: flex !important;
+  width: var(--ob-sb-trigger) !important;
+  min-width: var(--ob-sb-trigger) !important;
+  max-width: var(--ob-sb-trigger) !important;
+  margin-inline-end: calc(-1 * var(--ob-sb-trigger)) !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  transition:
+    width 180ms ease var(--ob-sb-close-delay),
+    min-width 180ms ease var(--ob-sb-close-delay),
+    max-width 180ms ease var(--ob-sb-close-delay),
+    margin 180ms ease var(--ob-sb-close-delay),
+    box-shadow 180ms ease var(--ob-sb-close-delay);
+}
+
+/* A subtle hint of the hover strip */
+#sidebar-box:not([hidden])::before {
+  content: "";
+  position: absolute;
+  inset-block: 30%;
+  inset-inline-start: 1px;
+  width: 3px;
+  border-radius: 3px;
+  background: color-mix(in srgb, currentColor 22%, transparent);
+  transition: opacity 120ms ease var(--ob-sb-close-delay);
+  pointer-events: none;
+}
+
+/* Content is invisible while collapsed */
+#sidebar-box:not([hidden]) > * {
+  opacity: 0;
+  transition: opacity 120ms ease var(--ob-sb-close-delay);
+}
+
+/* Expanded state: a floating card over the page */
+#sidebar-box:not([hidden]):hover {
+  width: var(--ob-sb-width) !important;
+  min-width: var(--ob-sb-width) !important;
+  max-width: var(--ob-sb-width) !important;
+  margin-inline-end: calc(-1 * var(--ob-sb-width)) !important;
+  background: var(--sidebar-background-color, #1c1b22) !important;
+  border-start-end-radius: 10px !important;
+  border-end-end-radius: 10px !important;
+  box-shadow: 4px 0 24px rgba(0, 0, 0, 0.45) !important;
+  transition-delay: var(--ob-sb-open-delay) !important;
+}
+#sidebar-box:not([hidden]):hover::before {
+  opacity: 0;
+  transition-delay: 0s;
+}
+#sidebar-box:not([hidden]):hover > * {
+  opacity: 1;
+  transition-delay: var(--ob-sb-open-delay);
+}
+
+/* Sidebar on the right (when "Show sidebar on the right" is enabled) */
+#sidebar-box[sidebar-positionend]:not([hidden]) {
+  margin-inline-end: 0 !important;
+  margin-inline-start: calc(-1 * var(--ob-sb-trigger)) !important;
+}
+#sidebar-box[sidebar-positionend]:not([hidden]):hover {
+  margin-inline-start: calc(-1 * var(--ob-sb-width)) !important;
+  border-radius: 10px 0 0 10px !important;
+}
+
+/* The sidebar's inner page: no extra margins or borders */
+#sidebar-box .sidebar-browser-stack,
+#sidebar-box #sidebar {
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  margin: 0 !important;
+}
+#sidebar-header,
+#sidebar-panel-header {
+  padding: 6px 8px !important;
+  font-size: 1.1em !important;
+  /* Solid background so the page does not show through the header */
+  background-color: var(--sidebar-background-color, #1c1b22) !important;
+  color: var(--sidebar-text-color, inherit) !important;
+}
+
+/* ======================= BOOKMARK TREE IN SIDEBAR ====================== */
+/* (userChrome.css also applies to the sidebar's own document) */
+
+#bookmarks-view treechildren::-moz-tree-row {
+  min-height: 26px !important;
+}
+#bookmarks-view treechildren::-moz-tree-row(hover) {
+  background-color: color-mix(in srgb, currentColor 10%, transparent) !important;
+}
+#bookmarks-view treechildren::-moz-tree-image {
+  margin-inline-end: 6px !important;
+}
+#sidebar-search-container {
+  padding: 6px 8px !important;
+}
