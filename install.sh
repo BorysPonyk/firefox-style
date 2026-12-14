@@ -7,7 +7,10 @@
 # Also works from a cloned repo:  ./install.sh  [--uninstall]
 set -euo pipefail
 
-RAW_BASE="${FFSTYLE_RAW:-https://raw.githubusercontent.com/BorysPonyk/firefox-style/main}"
+REPO="BorysPonyk/firefox-style"
+BRANCH="main"
+# Set by resolve_base(). FFSTYLE_RAW overrides the download location.
+RAW_BASE="${FFSTYLE_RAW:-}"
 MARK_BEGIN="// >>> firefox-style >>>"
 MARK_END="// <<< firefox-style <<<"
 
@@ -114,6 +117,33 @@ if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
   SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 fi
 
+http_get() { # http_get <url> [extra curl header]
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL ${2:+-H "$2"} "$1"
+  elif command -v wget >/dev/null 2>&1; then
+    wget -qO- ${2:+--header="$2"} "$1"
+  else
+    return 1
+  fi
+}
+
+# raw.githubusercontent.com caches files per branch for several minutes,
+# so a fresh install could get an old version. Download from the latest
+# commit SHA instead: URLs pinned to a commit are never stale.
+resolve_base() {
+  [ -n "$RAW_BASE" ] && return 0
+  local sha
+  sha="$(http_get "https://api.github.com/repos/$REPO/commits/$BRANCH" \
+         "Accept: application/vnd.github.sha" 2>/dev/null || true)"
+  if printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$'; then
+    RAW_BASE="https://raw.githubusercontent.com/$REPO/$sha"
+    say "Version: ${sha:0:7}"
+  else
+    RAW_BASE="https://raw.githubusercontent.com/$REPO/$BRANCH"
+    warn "Could not look up the latest commit; files may be up to a few minutes old."
+  fi
+}
+
 fetch() { # fetch <repo-relative-path> <dest>
   if [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/$1" ]; then
     cp "$SCRIPT_DIR/$1" "$2"
@@ -163,6 +193,9 @@ if [ "$MODE" = "uninstall" ]; then
 else
   TMP="$(mktemp -d)"
   trap 'rm -rf "$TMP"' EXIT
+  if [ -z "$SCRIPT_DIR" ] || [ ! -f "$SCRIPT_DIR/chrome/userChrome.css" ]; then
+    resolve_base
+  fi
   fetch "chrome/userChrome.css" "$TMP/userChrome.css"
   fetch "user.js" "$TMP/user.js"
 

@@ -10,7 +10,10 @@
     $ErrorActionPreference = 'Stop'
     $Uninstall = ($args -contains '-Uninstall') -or ($env:FFSTYLE_UNINSTALL -eq '1')
 
-    $RawBase = if ($env:FFSTYLE_RAW) { $env:FFSTYLE_RAW } else { 'https://raw.githubusercontent.com/BorysPonyk/firefox-style/main' }
+    $Repo = 'BorysPonyk/firefox-style'
+    $Branch = 'main'
+    # Set by Resolve-Base. FFSTYLE_RAW overrides the download location.
+    $RawBase = $env:FFSTYLE_RAW
     $MarkBegin = '// >>> firefox-style >>>'
     $MarkEnd = '// <<< firefox-style <<<'
     $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
@@ -90,6 +93,25 @@
     $ScriptDir = $null
     if ($PSCommandPath) { $ScriptDir = Split-Path -Parent $PSCommandPath }
 
+    # raw.githubusercontent.com caches files per branch for several minutes,
+    # so a fresh install could get an old version. Download from the latest
+    # commit SHA instead: URLs pinned to a commit are never stale.
+    function Resolve-Base {
+        if ($RawBase) { return $RawBase }
+        try {
+            $sha = (Invoke-WebRequest -Uri "https://api.github.com/repos/$Repo/commits/$Branch" `
+                -Headers @{ Accept = 'application/vnd.github.sha' } -UseBasicParsing).Content
+            if ($sha -is [byte[]]) { $sha = [Text.Encoding]::ASCII.GetString($sha) }
+            $sha = "$sha".Trim()
+        } catch { $sha = '' }
+        if ($sha -match '^[0-9a-f]{40}$') {
+            Say "Version: $($sha.Substring(0, 7))"
+            return "https://raw.githubusercontent.com/$Repo/$sha"
+        }
+        Warn 'Could not look up the latest commit; files may be up to a few minutes old.'
+        "https://raw.githubusercontent.com/$Repo/$Branch"
+    }
+
     function Get-RepoFile($relPath, $dest) {
         if ($ScriptDir) {
             $local = Join-Path $ScriptDir ($relPath -replace '/', '\')
@@ -145,6 +167,8 @@
         $tmp = Join-Path ([IO.Path]::GetTempPath()) ('ffstyle-' + [guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Path $tmp | Out-Null
         try {
+            $haveLocal = $ScriptDir -and (Test-Path (Join-Path $ScriptDir 'chrome\userChrome.css'))
+            if (-not $haveLocal) { $RawBase = Resolve-Base }
             Get-RepoFile 'chrome/userChrome.css' (Join-Path $tmp 'userChrome.css')
             Get-RepoFile 'user.js' (Join-Path $tmp 'user.js')
 
